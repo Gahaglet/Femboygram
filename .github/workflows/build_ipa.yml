@@ -1,0 +1,248 @@
+name: Build Femboygram IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: Build configuration
+        required: true
+        default: release_arm64
+        type: choice
+        options:
+          - release_arm64
+          - debug_arm64
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: femboygram-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
+jobs:
+  build:
+    name: Unsigned device IPA
+    # xcode-27 is a standard GitHub-hosted macOS runner with Xcode 27.1.
+    # Set the repository variable FEMBOYGRAM_RUNNER to another compatible
+    # label (for example a larger runner) without editing this file.
+    runs-on: ${{ vars.FEMBOYGRAM_RUNNER || 'xcode-27' }}
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+    env:
+      TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+      TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+      APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      FEMBOYGRAM_CONFIGURATION: ${{ github.event.inputs.configuration || 'release_arm64' }}
+
+    steps:
+      - name: Checkout Femboygram overlay
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned AyuGram-iOS
+        uses: actions/checkout@v4
+        with:
+          repository: mapix3/AyuGram-iOS
+          ref: 0d1bc5b6392ff3eeae7ff66f198c8eca8bfeeea9
+          path: ayugram
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Select Xcode from versions.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          REQUIRED_XCODE="$(python3 - <<'PY'
+          import json
+          print(json.load(open("ayugram/versions.json"))["xcode"])
+          PY
+          )"
+          echo "Required Xcode: $REQUIRED_XCODE"
+
+          # Prefer the exact Xcode named by versions.json. If the runner does
+          # not have it, fall back to the newest installed Xcode and let
+          # femboygram_ci.py pass --overrideXcodeVersion.
+          XCODE_APP="$(python3 - "$REQUIRED_XCODE" <<'PY'
+          import os
+          import plistlib
+          import re
+          import sys
+
+          required = sys.argv[1]
+          candidates = []
+          for name in os.listdir('/Applications'):
+              if not name.startswith('Xcode') or not name.endswith('.app'):
+                  continue
+              path = os.path.join('/Applications', name)
+              version = None
+              version_file = os.path.join(path, 'Contents', 'version.plist')
+              if os.path.exists(version_file):
+                  with open(version_file, 'rb') as handle:
+                      version = plistlib.load(handle).get('CFBundleShortVersionString')
+              if not version:
+                  match = re.search(r'([0-9]+(?:\.[0-9]+)*)', name)
+                  version = match.group(1) if match else '0'
+              key = tuple(int(part) for part in re.findall(r'\d+', version)) or (0,)
+              candidates.append((version == required, key, path, version))
+
+          if not candidates:
+              raise SystemExit('No Xcode installation found in /Applications')
+
+          candidates.sort(key=lambda item: (item[0], item[1]))
+          exact = [item for item in candidates if item[0]]
+          chosen = exact[-1] if exact else candidates[-1]
+          if not exact:
+              print('::warning::Xcode %s is not installed; using %s' % (required, chosen[3]), file=sys.stderr)
+          print(chosen[2])
+          PY
+          )"
+
+          echo "Selecting: $XCODE_APP"
+          sudo xcode-select --switch "$XCODE_APP/Contents/Developer"
+          sudo xcodebuild -license accept || true
+          echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          df -h .
+
+      # The xcode-27 image ships extra Xcodes, simulator runtimes and SDKs the
+      # build never uses. Telegram needs the space for TDLib and Bazel outputs.
+      - name: Free disk space
+        shell: bash
+        run: |
+          set -uo pipefail
+          df -h /
+          KEEP="$(cd "${DEVELOPER_DIR%/Contents/Developer}" && pwd -P)"
+          [[ -n "$KEEP" && -x "$KEEP/Contents/Developer/usr/bin/xcodebuild" ]] || {
+            echo "::error::Selected Xcode not found"
+            exit 1
+          }
+          for app in /Applications/Xcode*.app; do
+            if [[ ! -L "$app" && "$(cd "$app" && pwd -P)" != "$KEEP" ]]; then
+              sudo rm -rf "$app" &
+            fi
+          done
+          xcrun simctl shutdown all 2>/dev/null || true
+          xcrun simctl delete all 2>/dev/null || true
+          xcrun simctl runtime delete all 2>/dev/null || true
+          sudo rm -rf ~/Library/Android /usr/local/share/dotnet ~/.dotnet ~/Library/Developer/CoreSimulator/Caches &
+          wait || true
+          df -h /
+          sysctl -n hw.memsize hw.ncpu || true
+
+      # Xcode 26 and later ship the Metal compiler as a separate download.
+      - name: Install the Metal toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! xcrun metal --version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          for attempt in $(seq 1 60); do
+            if xcrun metal --version; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The Metal toolchain did not become available"
+          exit 1
+
+      - name: Check build utilities
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ccache >/dev/null; then
+            brew install ccache
+          fi
+          ccache --version
+
+      - name: Run overlay tests
+        shell: bash
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Check overlay and base anchors
+        shell: bash
+        run: python3 ci/check_overlay.py --source ayugram
+
+      - name: Resolve Bazel cache path
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "FEMBOYGRAM_BAZEL_CACHE=$HOME/telegram-bazel-cache" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/telegram-bazel-cache"
+
+      - name: Restore Bazel cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/bazel
+            ~/Library/Caches/bazel
+            ~/telegram-bazel-cache
+          key: femboygram-bazel-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            femboygram-bazel-${{ runner.os }}-${{ github.ref_name }}-
+            femboygram-bazel-${{ runner.os }}-
+
+      - name: Build unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          python3 -u ci/femboygram_ci.py \
+            --source ayugram \
+            --ci ci \
+            --root . \
+            --output artifacts 2>&1 | tee artifacts/build.log
+
+      - name: Upload unsigned IPA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Femboygram-unsigned-${{ github.run_number }}
+          path: |
+            artifacts/Femboygram-unsigned.ipa
+            artifacts/build-manifest.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Femboygram-build-log-${{ github.run_number }}
+          path: |
+            artifacts/build.log
+            artifacts/build-manifest.json
+          if-no-files-found: warn
+          retention-days: 7
+
+      # Save even after a failed build: every compiled target is reusable.
+      - name: Save Bazel cache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/bazel
+            ~/Library/Caches/bazel
+            ~/telegram-bazel-cache
+          key: femboygram-bazel-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}
+
+      - name: Remove generated credential files
+        if: always()
+        shell: bash
+        run: python3 ci/femboygram_ci.py --source ayugram --cleanup-only

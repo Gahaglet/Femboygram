@@ -1,0 +1,27 @@
+# Build output
+artifacts/
+build/
+DerivedData/
+*.ipa
+*.xcarchive
+*.mobileprovision
+*.p12
+
+# Local base checkout and secrets
+ayugram/
+build-input/
+*.local.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

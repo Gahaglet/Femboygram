@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Validate the Femboygram overlay before an expensive Bazel build.
+
+Two modes are supported:
+
+* ``--root`` only: check the overlay repository itself (files, BUILD labels,
+  icon dimensions, required feature strings).
+* ``--root`` and ``--source``: additionally check the base checkout anchors and,
+  when the overlay has already been applied, the resulting branded files.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import re
+import struct
+import sys
+
+REQUIRED_SOURCES = [
+    "FemboygramAIService.swift",
+    "VisualSpoofManager.swift",
+    "PluginEngine.swift",
+    "FemboygramSettingsController.swift",
+    "FemboygramSettings.swift",
+    "FemboygramChatBridge.swift",
+    "FemboygramRuntime.swift",
+]
+
+ALTERNATE_ICONS = [
+    "BlueIcon",
+    "New2",
+    "New1",
+    "BlackIcon",
+    "BlueClassicIcon",
+    "BlackClassicIcon",
+    "BlueFilledIcon",
+    "BlackFilledIcon",
+    "WhiteFilledIcon",
+    "Premium",
+    "PremiumBlack",
+    "PremiumTurbo",
+    "SGDefault",
+    "SGBlack",
+    "SGLegacy",
+    "SGInverted",
+    "SGWhite",
+    "SGNight",
+    "SGSky",
+    "SGTitanium",
+    "SGNeon",
+    "SGNeonBlue",
+    "SGGlass",
+    "SGSparkling",
+    "SGBeta",
+    "SGPro",
+    "SGGold",
+    "SGDucky",
+    "SGDay",
+]
+
+
+class CheckError(RuntimeError):
+    pass
+
+
+def png_size(path: Path) -> tuple[int, int]:
+    data = path.read_bytes()
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise CheckError("Not a PNG: " + str(path))
+    width, height = struct.unpack(">II", data[16:24])
+    return width, height
+
+
+def require_file(path: Path):
+    if not path.is_file():
+        raise CheckError("Missing file: " + str(path))
+
+
+def require_text(path: Path, needle: str, label: str):
+    require_file(path)
+    if needle not in path.read_text(encoding="utf-8"):
+        raise CheckError(label + ": missing " + needle + " in " + str(path))
+
+
+def check_icon_catalogue(root: Path):
+    assets = root / "overlay/Telegram/Telegram-iOS/DefaultAppIcon.xcassets"
+    appiconset = assets / "AppIconLLC.appiconset"
+    contents_path = appiconset / "Contents.json"
+    require_file(contents_path)
+    try:
+        contents = json.loads(contents_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise CheckError("Invalid app icon Contents.json: " + str(error)) from error
+    images = contents.get("images")
+    if not isinstance(images, list) or not images:
+        raise CheckError("App icon catalogue is empty")
+    seen_marketing = False
+    for entry in images:
+        filename = entry.get("filename")
+        size = entry.get("size", "")
+        scale = entry.get("scale", "1x")
+        if not filename or "x" not in size:
+            raise CheckError("Malformed app icon entry: " + str(entry))
+        path = appiconset / filename
+        require_file(path)
+        points = float(size.split("x", 1)[0])
+        factor = int(scale.rstrip("x"))
+        expected = int(round(points * factor))
+        actual = png_size(path)
+        if actual != (expected, expected):
+            raise CheckError(
+                filename + " is " + str(actual) + ", expected " + str((expected, expected))
+            )
+        if entry.get("idiom") == "ios-marketing":
+            if expected != 1024:
+                raise CheckError("Marketing icon must be 1024x1024")
+            seen_marketing = True
+    if not seen_marketing:
+        raise CheckError("App icon catalogue has no 1024x1024 marketing icon")
+    if png_size(root / "icon.png") != (1024, 1024):
+        raise CheckError("icon.png must be 1024x1024")
+
+    composer = root / "overlay/Telegram/Telegram-iOS/Swiftgram.icon"
+    require_file(composer / "icon.json")
+    require_file(composer / "Assets/Femboygram.png")
+    if png_size(composer / "Assets/Femboygram.png") != (1024, 1024):
+        raise CheckError("Swiftgram.icon asset must be 1024x1024")
+
+    for name in ALTERNATE_ICONS:
+        folder = root / "overlay/Telegram/Telegram-iOS" / (name + ".alticon")
+        for scale, size in (("2x", 120), ("3x", 180)):
+            image = folder / (name + "@" + scale + ".png")
+            require_file(image)
+            if png_size(image) != (size, size):
+                raise CheckError(name + " alternate icon @" + scale + " must be " + str(size))
+    for removed in ("AyuClassic", "AyuPurple", "AyuRed"):
+        if (root / "overlay/Telegram/Telegram-iOS" / (removed + ".alticon")).exists():
+            raise CheckError("Removed alternate icon is still present: " + removed)
+
+
+def check_overlay_sources(root: Path):
+    sources = root / "overlay/Swiftgram/Femboygram/Sources"
+    for name in REQUIRED_SOURCES:
+        require_file(sources / name)
+
+    require_text(sources / "FemboygramSettings.swift", "https://api.deepseek.com/chat/completions", "DeepSeek endpoint")
+    for model in ("deepseek-flash", "deepseek-v4-pro", "deepseek-chat", "deepseek-reasoner"):
+        require_text(sources / "FemboygramSettings.swift", model, "DeepSeek model preset")
+    require_text(sources / "PluginEngine.swift", "onOutgoingMessage", "plugin outgoing hook")
+    require_text(sources / "PluginEngine.swift", "onIncomingMessage", "plugin incoming hook")
+    require_text(sources / "VisualSpoofManager.swift", "AyuGramLarpBalance.stars", "Stars balance bridge")
+    require_text(sources / "VisualSpoofManager.swift", "AyuGramLarpBalance.tonNano", "TON balance bridge")
+    require_text(sources / "FemboygramSettingsController.swift", "Femboygram", "settings controller")
+    require_text(
+        root
+        / "overlay/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/FemboygramComposer.swift",
+        "/tldr",
+        "Chat TL;DR",
+    )
+
+    build = root / "overlay/Swiftgram/Femboygram/BUILD"
+    require_text(build, 'name = "Femboygram"', "module target")
+    require_text(build, "SGSimpleSettings", "module dependency")
+
+
+def check_config_template(root: Path):
+    template = root / "build-system/template_minimal_development_configuration.json"
+    require_file(template)
+    try:
+        data = json.loads(template.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise CheckError("Invalid configuration template: " + str(error)) from error
+    for key in ("bundle_id", "api_id", "api_hash", "team_id", "is_internal_build", "is_appstore_build"):
+        if key not in data:
+            raise CheckError("Configuration template is missing " + key)
+    if data.get("is_internal_build") not in (True, "true"):
+        raise CheckError("Configuration template must be an internal build")
+    if data.get("is_appstore_build") not in (False, "false"):
+        raise CheckError("Configuration template must not be an App Store build")
+
+
+def check_base_anchors(source: Path):
+    telegram = source / "Telegram/BUILD"
+    require_file(telegram)
+    text = telegram.read_text(encoding="utf-8")
+    applied = "app_icons = [\":DefaultAppIcon\"]" in text
+    if applied:
+        if 'primary_app_icon = "AppIconLLC"' not in text:
+            raise CheckError("Applied Telegram/BUILD is missing primary_app_icon")
+        if "composer_icon_folders = []" not in text:
+            raise CheckError("Applied Telegram/BUILD still has composer icons")
+        if "<string>AyuGram</string>" in text:
+            raise CheckError("Applied Telegram/BUILD still has AyuGram display strings")
+    else:
+        for anchor in (
+            'composer_icon_folders = ["AyuGram"]',
+            'app_icons = [ ":{}_icon".format(name) for name in composer_icon_folders ],',
+            "<string>AyuGram</string>",
+        ):
+            if anchor not in text:
+                raise CheckError("Telegram/BUILD anchor changed: " + anchor)
+
+    settings = source / "Swiftgram/SGSettingsUI/Sources/AyuGramSettingsScreen.swift"
+    require_file(settings)
+    settings_text = settings.read_text(encoding="utf-8")
+    if "import Femboygram" in settings_text:
+        if "presentFemboygramController" not in settings_text:
+            raise CheckError("Applied settings screen has no Femboygram presentation closure")
+    else:
+        for anchor in ("var presentController: ((ViewController) -> Void)?", "case .assistant:"):
+            if anchor not in settings_text:
+                raise CheckError("Settings screen anchor changed: " + anchor)
+
+    composer = (
+        source
+        / "submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift"
+    )
+    require_file(composer)
+    composer_text = composer.read_text(encoding="utf-8")
+    if "FemboygramComposer" in composer_text:
+        for anchor in ("femboygramPeerId", "FemboygramComposer.shouldIntercept"):
+            if anchor not in composer_text:
+                raise CheckError("Applied composer is missing " + anchor)
+        require_file(composer.parent / "FemboygramComposer.swift")
+    elif "    @objc func sendButtonPressed() {" not in composer_text:
+        raise CheckError("Composer sendButtonPressed anchor changed")
+
+    composer_build = composer.parent.parent / "BUILD"
+    require_file(composer_build)
+    if "FemboygramComposer" in composer_text and (
+        "//Swiftgram/Femboygram:Femboygram" not in composer_build.read_text(encoding="utf-8")
+    ):
+        raise CheckError("Applied composer BUILD has no Femboygram dependency")
+
+    if applied:
+        # The base security screen advertises AyuGram's update channel. Blind
+        # branding would turn that into "official Femboygram build from
+        # @ayugramiosupdates", so the overlay replaces the copy. Keep it that
+        # way even after a future string edit.
+        for strings in (source / "Swiftgram/SGStrings/Strings").glob("*.lproj/SGLocalizable.strings"):
+            text = strings.read_text(encoding="utf-8")
+            if "@ayugramiosupdates" in text:
+                raise CheckError("Localisation still points at the AyuGram channel: " + strings.name)
+            if "is the official Femboygram build" in text:
+                raise CheckError("Localisation claims an official Femboygram build: " + strings.name)
+
+
+def check_overlay(root: Path, source: Path | None = None):
+    root = Path(root)
+    require_file(root / "scripts/apply_overlay.py")
+    require_file(root / "scripts/generate_app_icons.py")
+    require_file(root / "LICENSE")
+    check_overlay_sources(root)
+    check_icon_catalogue(root)
+    check_config_template(root)
+    if source is not None:
+        check_base_anchors(Path(source))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
+    parser.add_argument("--source", type=Path, default=None)
+    args = parser.parse_args()
+    try:
+        check_overlay(args.root, args.source)
+    except CheckError as error:
+        print("error: " + str(error), file=sys.stderr)
+        return 1
+    print("Femboygram overlay checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
