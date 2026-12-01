@@ -89,6 +89,43 @@ def require_absent(path: Path, needle: str, label: str):
         raise CheckError(label + ": still contains " + needle + " in " + str(path))
 
 
+def read_strings_text(path: Path) -> str:
+    """Decode a .strings file, including legacy UTF-16 and single-byte files.
+
+    Some older localisations in the base tree are not UTF-8. The branding
+    audit only needs to see ASCII brand names, so a lossless single-byte
+    fallback is safe and keeps the check from crashing on unrelated files.
+    """
+    data = path.read_bytes()
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16")
+    if data.startswith(b"\xef\xbb\xbf"):
+        return data.decode("utf-8-sig")
+    # UTF-16LE text made only of ASCII characters is also valid UTF-8, so
+    # NUL bytes have to be handled before the UTF-8 attempt.
+    if b"\x00" in data:
+        best: tuple[int, str] | None = None
+        for encoding in ("utf-16-le", "utf-16-be"):
+            try:
+                candidate = data.decode(encoding)
+            except UnicodeError:
+                continue
+            score = sum(
+                1
+                for character in candidate
+                if character.isascii() and (character.isprintable() or character in "\r\n\t")
+            )
+            if best is None or score > best[0]:
+                best = (score, candidate)
+        if best is not None and best[0] > 0:
+            return best[1]
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    return data.decode("latin-1")
+
+
 def check_icon_catalogue(root: Path):
     assets = root / "overlay/Telegram/Telegram-iOS/DefaultAppIcon.xcassets"
     appiconset = assets / "AppIconLLC.appiconset"
@@ -329,26 +366,21 @@ def check_applied_branding(source: Path):
     pair = re.compile(r'"((?:\\.|[^"\\])*)"\s*=\s*"((?:\\.|[^"\\])*)"\s*;')
     brand = re.compile(r"ayugram|swiftgram", re.I)
     paywall_url = re.compile(r"https://swiftgram\.app/[^\s\"\\]*")
-    for strings in sorted(source.rglob("*.strings")):
-        if ".git" in strings.parts:
-            continue
-        try:
-            text = strings.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            try:
-                text = strings.read_text(encoding="utf-16")
-            except UnicodeDecodeError:
-                continue
-        for match in pair.finditer(text):
-            value = match.group(2)
-            if not brand.search(value) or paywall_url.fullmatch(value):
-                continue
-            raise CheckError(
-                "Localisation value still shows a legacy brand: "
-                + str(strings)
-                + " :: "
-                + match.group(1)
-            )
+    # Only app-owned localisations are user-visible. Third-party SDKs and
+    # helper tools also ship .strings files, some in legacy encodings.
+    for strings_root in (source / "Telegram", source / "Swiftgram"):
+        for strings in sorted(strings_root.rglob("*.strings")):
+            text = read_strings_text(strings)
+            for match in pair.finditer(text):
+                value = match.group(2)
+                if not brand.search(value) or paywall_url.fullmatch(value):
+                    continue
+                raise CheckError(
+                    "Localisation value still shows a legacy brand: "
+                    + str(strings)
+                    + " :: "
+                    + match.group(1)
+                )
 
 
 def check_overlay(root: Path, source: Path | None = None):

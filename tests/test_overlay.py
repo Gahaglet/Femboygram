@@ -147,6 +147,23 @@ class OverlayRepositoryTests(unittest.TestCase):
         self.assertNotIn("Swiftgram", once)
         self.assertEqual(once, apply_overlay.patch_visible_metadata(once))
 
+    def test_strings_decoder_handles_legacy_encodings(self):
+        source = '"Ayu.SessionLog" = "AyuGram log";'
+        cases = {
+            "utf8.strings": source.encode("utf-8"),
+            "utf8-bom.strings": b"\xef\xbb\xbf" + source.encode("utf-8"),
+            "utf16.strings": source.encode("utf-16"),
+            "utf16-le.strings": source.encode("utf-16-le"),
+            "utf16-be.strings": source.encode("utf-16-be"),
+            "cp1251.strings": (source[:-1] + " Привет\";").encode("cp1251"),
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            for name, data in cases.items():
+                path = Path(temp) / name
+                path.write_bytes(data)
+                text = check_overlay.read_strings_text(path)
+                self.assertIn("AyuGram", text, name)
+
     def test_localization_manager_disables_upstream_strings(self):
         source = (
             "        if let localizedString = findLocalizedString(forKey: key, inLocale: sanitizedLocale) {\n"
