@@ -37,13 +37,11 @@ APP_ICON_SIZES: list[tuple[str, float, int]] = [
     ("iphone", 40.0, 3),
     ("iphone", 60.0, 2),
     ("iphone", 60.0, 3),
-    ("ipad", 20.0, 1),
+    # iPad 1x slots only apply to apps targeting iOS 9 or older. The client
+    # targets iOS 15, so actool rejects them as invalid.
     ("ipad", 20.0, 2),
-    ("ipad", 29.0, 1),
     ("ipad", 29.0, 2),
-    ("ipad", 40.0, 1),
     ("ipad", 40.0, 2),
-    ("ipad", 76.0, 1),
     ("ipad", 76.0, 2),
     ("ipad", 83.5, 2),
 ]
@@ -79,6 +77,9 @@ def _save_png(image: Image.Image, target: Path, size: int) -> None:
 def generate_appiconset(master: Image.Image, root: Path) -> None:
     appiconset = root / "DefaultAppIcon.xcassets" / "AppIconLLC.appiconset"
     appiconset.mkdir(parents=True, exist_ok=True)
+    # Drop icons from previous runs so actool never sees unassigned children.
+    for stale in appiconset.glob("AppIcon-*.png"):
+        stale.unlink()
 
     images: list[dict[str, str]] = []
     for idiom, points, scale in APP_ICON_SIZES:
