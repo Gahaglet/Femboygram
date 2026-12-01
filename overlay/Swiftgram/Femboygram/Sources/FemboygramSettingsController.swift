@@ -457,7 +457,7 @@ public final class FemboygramSettingsController: UITableViewController {
             message: "Версия: \(plugin.version)\nАвтор: \(plugin.author)\nФайл: \(plugin.fileName)",
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: "Удалить", style: .destructive, action: { _ in
+        alert.addAction(UIAlertAction(title: "Удалить", style: .destructive, handler: { _ in
             FemboygramPluginEngine.shared.remove(id: plugin.id)
         }))
         alert.addAction(UIAlertAction(title: "Закрыть", style: .cancel))
@@ -527,7 +527,7 @@ public final class FemboygramSettingsController: UITableViewController {
             field.autocorrectionType = .no
         }
         alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Сохранить", style: .default, action: { _ in
+        alert.addAction(UIAlertAction(title: "Сохранить", style: .default, handler: { _ in
             completion(alert.textFields?.first?.text ?? "")
         }))
         self.present(alert, animated: true)
@@ -536,7 +536,7 @@ public final class FemboygramSettingsController: UITableViewController {
     private func choose(title: String, options: [(String, () -> Void)]) {
         let alert = UIAlertController(title: title, message: nil, preferredStyle: .actionSheet)
         for option in options {
-            alert.addAction(UIAlertAction(title: option.0, style: .default, action: { _ in
+            alert.addAction(UIAlertAction(title: option.0, style: .default, handler: { _ in
                 option.1()
             }))
         }
@@ -560,7 +560,7 @@ public final class FemboygramSettingsController: UITableViewController {
     private func confirm(title: String, message: String, action: @escaping () -> Void) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Сбросить", style: .destructive, action: { _ in
+        alert.addAction(UIAlertAction(title: "Сбросить", style: .destructive, handler: { _ in
             action()
         }))
         self.present(alert, animated: true)
@@ -688,7 +688,7 @@ private final class FemboygramGiftPickerController: UITableViewController {
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Отметить", style: .default, action: { _ in
+        alert.addAction(UIAlertAction(title: "Отметить", style: .default, handler: { _ in
             VisualSpoofManager.markGiftSent(gift)
             tableView.reloadData()
         }))
