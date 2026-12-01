@@ -21,11 +21,19 @@ import json
 from pathlib import Path
 from typing import Iterable
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageOps
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SOURCE = REPO_ROOT / "icon-source.jpg"
 OVERLAY = REPO_ROOT / "overlay" / "Telegram" / "Telegram-iOS"
+SWIFTGRAM_OVERLAY = REPO_ROOT / "overlay" / "Swiftgram"
+
+WATCH_ICON_TARGETS = [
+    REPO_ROOT
+    / "overlay/Telegram/Watch/App/Assets.xcassets/AppIcon.appiconset/Swiftgram.png",
+    REPO_ROOT
+    / "overlay/Telegram/WatchApp/tgwatch Watch App/Assets.xcassets/AppIcon.appiconset/Swiftgram.png",
+]
 
 # (idiom, size in points, scale)
 APP_ICON_SIZES: list[tuple[str, float, int]] = [
@@ -72,6 +80,118 @@ def _save_png(image: Image.Image, target: Path, size: int) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     resized = image if image.width == size else image.resize((size, size), Image.Resampling.LANCZOS)
     resized.save(target, format="PNG", optimize=True)
+
+
+def _rounded_icon(master: Image.Image, size: int) -> Image.Image:
+    image = master.resize((size, size), Image.Resampling.LANCZOS).convert("RGBA")
+    mask = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        (0, 0, size - 1, size - 1),
+        radius=round(size * 0.2237),
+        fill=255,
+    )
+    image.putalpha(mask)
+    return image
+
+
+def _save_rounded_png(master: Image.Image, target: Path, size: int) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _rounded_icon(master, size).save(target, format="PNG", optimize=True)
+
+
+def _heart_glyph(size: int) -> Image.Image:
+    """A transparent heart for tintable UI icons."""
+    import math
+
+    points: list[tuple[float, float]] = []
+    steps = 360
+    for index in range(steps):
+        angle = 2.0 * math.pi * index / steps
+        x = 16.0 * math.sin(angle) ** 3
+        y = (
+            13.0 * math.cos(angle)
+            - 5.0 * math.cos(2.0 * angle)
+            - 2.0 * math.cos(3.0 * angle)
+            - math.cos(4.0 * angle)
+        )
+        points.append((x, y))
+    xs = [point[0] for point in points]
+    ys = [point[1] for point in points]
+    scale = size * 0.86 / max(max(xs) - min(xs), max(ys) - min(ys))
+    center_x = (max(xs) + min(xs)) / 2.0
+    center_y = (max(ys) + min(ys)) / 2.0
+    pixels = [
+        (
+            size / 2.0 + (x - center_x) * scale,
+            size / 2.0 - (y - center_y) * scale,
+        )
+        for x, y in points
+    ]
+    image = Image.new("RGBA", (size, size), (255, 255, 255, 0))
+    ImageDraw.Draw(image).polygon(pixels, fill=(255, 255, 255, 255))
+    return image
+
+
+def _write_asset_contents(folder: Path, entries: list[dict[str, str]], **extra) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    contents = {"images": entries, "info": {"author": "xcode", "version": 1}}
+    contents.update(extra)
+    (folder / "Contents.json").write_text(
+        json.dumps(contents, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+
+def generate_watch_icons(master: Image.Image) -> None:
+    for target in WATCH_ICON_TARGETS:
+        _save_png(master, target, 1024)
+
+
+def generate_inapp_assets(master: Image.Image) -> None:
+    """Replace the Swiftgram/AyuGram brand images used inside the app."""
+    assets = SWIFTGRAM_OVERLAY / "SGSettingsUI" / "Images.xcassets"
+
+    settings = assets / "FemboygramSettings.imageset"
+    for scale, size in ((2, 58), (3, 87)):
+        _save_rounded_png(master, settings / f"FemboygramSettings@{scale}x.png", size)
+    _write_asset_contents(
+        settings,
+        [
+            {"filename": "FemboygramSettings@2x.png", "idiom": "universal", "scale": "2x"},
+            {"filename": "FemboygramSettings@3x.png", "idiom": "universal", "scale": "3x"},
+        ],
+    )
+
+    for name in ("SwiftgramSettings", "SwiftgramPro"):
+        folder = assets / f"{name}.imageset"
+        for scale, size in ((2, 58), (3, 87)):
+            _save_rounded_png(master, folder / f"Femboygram@{scale}x.png", size)
+        _write_asset_contents(
+            folder,
+            [
+                {"filename": "Femboygram@2x.png", "idiom": "universal", "scale": "2x"},
+                {"filename": "Femboygram@3x.png", "idiom": "universal", "scale": "3x"},
+            ],
+        )
+
+    glyph = assets / "SwiftgramContextMenu.imageset"
+    for scale, size in ((2, 58), (3, 87)):
+        image = _heart_glyph(size)
+        target = glyph / f"FemboygramContextMenu@{scale}x.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        image.save(target, format="PNG", optimize=True)
+    _write_asset_contents(
+        glyph,
+        [
+            {"filename": "FemboygramContextMenu@2x.png", "idiom": "universal", "scale": "2x"},
+            {"filename": "FemboygramContextMenu@3x.png", "idiom": "universal", "scale": "3x"},
+        ],
+        properties={"template-rendering-intent": "template"},
+    )
+
+    channel = assets / "AyuUpdatesChannel.imageset"
+    for scale, size in ((2, 58), (3, 87)):
+        _save_rounded_png(master, channel / f"AyuUpdatesChannel@{scale}x.png", size)
 
 
 def generate_appiconset(master: Image.Image, root: Path) -> None:
@@ -225,6 +345,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     generate_preview(master)
     generate_appiconset(master, args.overlay)
     generate_icon_composer(master, args.overlay)
+    generate_watch_icons(master)
+    generate_inapp_assets(master)
     if not args.skip_alternates:
         generate_alternate_icons(master)
     print(f"Generated icons in {args.overlay}")

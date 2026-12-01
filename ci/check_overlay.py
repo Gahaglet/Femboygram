@@ -22,6 +22,7 @@ REQUIRED_SOURCES = [
     "VisualSpoofManager.swift",
     "PluginEngine.swift",
     "FemboygramSettingsController.swift",
+    "FemboygramCreditsController.swift",
     "FemboygramSettings.swift",
     "FemboygramChatBridge.swift",
     "FemboygramRuntime.swift",
@@ -182,6 +183,58 @@ def check_icon_catalogue(root: Path):
             raise CheckError("Removed alternate icon is still present: " + removed)
 
 
+def check_brand_assets(root: Path):
+    """Every in-app brand image must be replaced by a Femboygram asset."""
+    settings_root = root / "overlay/Swiftgram/SGSettingsUI/Images.xcassets"
+
+    def check_png_set(folder: Path, expected: dict[str, int]):
+        require_file(folder / "Contents.json")
+        try:
+            contents = json.loads((folder / "Contents.json").read_text(encoding="utf-8"))
+        except json.JSONDecodeError as error:
+            raise CheckError("Invalid asset Contents.json in " + str(folder) + ": " + str(error)) from error
+        filenames = {
+            entry.get("filename")
+            for entry in contents.get("images", [])
+            if entry.get("filename")
+        }
+        for filename, size in expected.items():
+            if filename not in filenames:
+                raise CheckError("Asset catalogue does not reference " + filename)
+            path = folder / filename
+            require_file(path)
+            if png_size(path) != (size, size):
+                raise CheckError(str(path) + " must be " + str((size, size)))
+
+    check_png_set(
+        settings_root / "FemboygramSettings.imageset",
+        {"FemboygramSettings@2x.png": 58, "FemboygramSettings@3x.png": 87},
+    )
+    for name in ("SwiftgramSettings", "SwiftgramPro"):
+        check_png_set(
+            settings_root / (name + ".imageset"),
+            {"Femboygram@2x.png": 58, "Femboygram@3x.png": 87},
+        )
+    check_png_set(
+        settings_root / "SwiftgramContextMenu.imageset",
+        {"FemboygramContextMenu@2x.png": 58, "FemboygramContextMenu@3x.png": 87},
+    )
+    for scale, size in (("2x", 58), ("3x", 87)):
+        path = settings_root / "AyuUpdatesChannel.imageset" / ("AyuUpdatesChannel@" + scale + ".png")
+        require_file(path)
+        if png_size(path) != (size, size):
+            raise CheckError("Channel icon @" + scale + " must be " + str(size))
+
+    for relative in (
+        "overlay/Telegram/Watch/App/Assets.xcassets/AppIcon.appiconset/Swiftgram.png",
+        "overlay/Telegram/WatchApp/tgwatch Watch App/Assets.xcassets/AppIcon.appiconset/Swiftgram.png",
+    ):
+        path = root / relative
+        require_file(path)
+        if png_size(path) != (1024, 1024):
+            raise CheckError("Watch icon must be 1024x1024: " + relative)
+
+
 def check_overlay_sources(root: Path):
     sources = root / "overlay/Swiftgram/Femboygram/Sources"
     for name in REQUIRED_SOURCES:
@@ -195,6 +248,12 @@ def check_overlay_sources(root: Path):
     require_text(sources / "VisualSpoofManager.swift", "AyuGramLarpBalance.stars", "Stars balance bridge")
     require_text(sources / "VisualSpoofManager.swift", "AyuGramLarpBalance.tonNano", "TON balance bridge")
     require_text(sources / "FemboygramSettingsController.swift", "Femboygram", "settings controller")
+    controller = sources / "FemboygramSettingsController.swift"
+    if "FemboygramHeaderView" in controller.read_text(encoding="utf-8"):
+        raise CheckError("Femboygram settings still has the top banner")
+    credits = sources / "FemboygramCreditsController.swift"
+    for credit in ("DeepSeek V4.1 Flash", "Gahaglet", "Elvix"):
+        require_text(credits, credit, "Credits entry")
     require_text(
         root
         / "overlay/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/FemboygramComposer.swift",
@@ -276,6 +335,16 @@ def check_base_anchors(source: Path):
     ):
         raise CheckError("Applied composer BUILD has no Femboygram dependency")
 
+    if not applied:
+        for relative, anchor in (
+            ("Swiftgram/SGSimpleSettings/Sources/AyuGramUpdates.swift", 'public static let channelURL = "https://t.me/ayugramiosupdates"'),
+            ("Swiftgram/SGSettingsUI/Sources/AyuGramUpdatePrompt.swift", "AyuGramUpdates.developerId"),
+        ):
+            path = source / relative
+            require_file(path)
+            if anchor not in path.read_text(encoding="utf-8"):
+                raise CheckError("Base anchor changed: " + relative)
+
     if applied:
         # The base security screen advertises AyuGram's update channel. Blind
         # branding would turn that into "official Femboygram build from
@@ -287,6 +356,10 @@ def check_base_anchors(source: Path):
                 raise CheckError("Localisation still points at the AyuGram channel: " + strings.name)
             if "is the official Femboygram build" in text:
                 raise CheckError("Localisation claims an official Femboygram build: " + strings.name)
+        settings_text = settings.read_text(encoding="utf-8")
+        for needle in (".hero(id: 0,", "section: .donate", "link: .donate"):
+            if needle in settings_text:
+                raise CheckError("Applied settings screen still contains " + needle)
         check_applied_branding(source)
 
 
@@ -312,6 +385,31 @@ def check_applied_branding(source: Path):
         "pushController?(sgSettingsController(context: context))",
         "Interface settings controller",
     )
+    for needle in (".hero(id: 0,", "section: .donate", "link: .donate"):
+        require_absent(settings, needle, "removed settings section")
+
+    updates = source / "Swiftgram/SGSimpleSettings/Sources/AyuGramUpdates.swift"
+    require_text(updates, 'https://t.me/femboygram149', "Femboygram updates channel")
+    require_text(updates, "Gahaglet/Femboygram", "Femboygram update manifest")
+    require_absent(updates, "ayugramiosupdates", "legacy updates channel")
+    require_absent(updates, "mapix3/AyuGram-iOS", "legacy update manifest")
+
+    prompt = source / "Swiftgram/SGSettingsUI/Sources/AyuGramUpdatePrompt.swift"
+    require_text(prompt, "https://t.me/Maimai_Ogsell", "developer contact")
+    require_absent(prompt, "AyuGramUpdates.developerId", "legacy developer lookup")
+
+    badge = source / "submodules/Display/Source/AyuGramAppBadge.swift"
+    require_text(badge, '"FemboygramSettings"', "app icon in settings")
+    require_text(badge, "plainStyle", "drawn-only app badges")
+    require_absent(badge, "ayuGramBundleImageLoader?(String(style.dropFirst", "Swiftgram bitmap badge loader")
+    require_absent(badge, '("SG:Components/AppBadge"', "Swiftgram bitmap badge styles")
+
+    controller = source / "Swiftgram/Femboygram/Sources/FemboygramSettingsController.swift"
+    require_text(controller, "FemboygramCreditsController", "Credits screen link")
+    credits = source / "Swiftgram/Femboygram/Sources/FemboygramCreditsController.swift"
+    for credit in ("DeepSeek V4.1 Flash", "Gahaglet", "Elvix"):
+        require_text(credits, credit, "Credits entry")
+    require_absent(controller, "FemboygramHeaderView", "settings top banner")
 
     localization = source / "Swiftgram/SGStrings/Sources/LocalizationManager.swift"
     require_text(
@@ -390,6 +488,7 @@ def check_overlay(root: Path, source: Path | None = None):
     require_file(root / "LICENSE")
     check_overlay_sources(root)
     check_icon_catalogue(root)
+    check_brand_assets(root)
     check_config_template(root)
     if source is not None:
         check_base_anchors(Path(source))

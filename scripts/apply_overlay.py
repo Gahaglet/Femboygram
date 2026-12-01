@@ -49,6 +49,17 @@ def replace_all(text: str, old: str, new: str) -> str:
     return text.replace(old, new)
 
 
+def replace_function_once(text: str, signature: str, replacement: str, label: str) -> str:
+    """Replace a top-level Swift function, tolerating an already-patched tree."""
+    if replacement in text:
+        return text
+    pattern = re.compile(r"(?ms)^" + re.escape(signature) + r".*?^\}\n")
+    matches = pattern.findall(text)
+    if len(matches) != 1:
+        raise PatchError(f"{label}: expected exactly one function, found {len(matches)}")
+    return text.replace(matches[0], replacement, 1)
+
+
 def patch_file(path: Path, patch) -> None:
     text, newline = read_text(path)
     updated = patch(text)
@@ -164,19 +175,36 @@ def patch_settings_screen(text: str) -> str:
         "Femboygram presentation assignment",
     )
 
-    text = replace_once(
-        text,
-        'entries.append(.hero(id: 0, title: "AyuGram",',
-        'entries.append(.hero(id: 0, title: "Femboygram",',
-        "settings hero title",
+    text = patch_settings_layout(text)
+    return text
+
+
+def patch_settings_layout(text: str) -> str:
+    """Drop the summary card and the donation section, then brand the title."""
+    hero = re.compile(
+        r'(?m)^    entries\.append\(\.hero\(id: 0, title: "(?:AyuGram|Femboygram)",[^\n]*\n'
     )
-    text = replace_once(
+    if hero.search(text):
+        text = hero.sub("", text, count=1)
+    elif ".hero(id: 0," in text:
+        raise PatchError("settings hero anchor changed")
+
+    donate = (
+        '    entries.append(.header(id: 800, section: .donate, text: s("Ayu.DonateSection")))\n'
+        '    entries.append(.link(id: 810, section: .donate, link: .donate, symbol: "heart.fill", tint: .pink, title: s("Ayu.Donate"), label: ""))\n'
+        '    entries.append(.footer(id: 820, section: .donate, text: s("Ayu.DonateFooter")))\n'
+    )
+    if donate in text:
+        text = text.replace(donate, "", 1)
+    elif "section: .donate" in text:
+        raise PatchError("settings donate anchor changed")
+
+    return replace_once(
         text,
         'title: .text("AyuGram")',
         'title: .text("Femboygram")',
         "settings navigation title",
     )
-    return text
 
 
 def patch_update_prompt(text: str) -> str:
@@ -186,12 +214,50 @@ def patch_update_prompt(text: str) -> str:
         "import SGStrings\nimport Femboygram\n",
         "update prompt import",
     )
-    return replace_once(
+    text = replace_once(
         text,
         "    AyuGramPluginManager.shared.start(context: context)\n",
         "    AyuGramPluginManager.shared.start(context: context)\n"
         "    FemboygramRuntime.start()\n",
         "Femboygram runtime start",
+    )
+    return patch_developer_contact(text)
+
+
+def patch_developer_contact(text: str) -> str:
+    old_developer = (
+        "func ayuGramOpenDeveloper(context: AccountContext) {\n"
+        "    let peerId = EnginePeer.Id(AyuGramUpdates.developerId)\n"
+        "    let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId)) |> deliverOnMainQueue).startStandalone(next: { peer in\n"
+        "        if let peer, let profile = context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: .generic, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil) {\n"
+        "            (context.sharedContext.mainWindow?.viewController as? NavigationController)?.pushViewController(profile)\n"
+        "        } else {\n"
+        '            ayuGramOpenLink(context: context, url: "https://t.me/@id\\(AyuGramUpdates.developerId)")\n'
+        "        }\n"
+        "    })\n"
+        "}\n"
+    )
+    new_developer = (
+        "func ayuGramOpenDeveloper(context: AccountContext) {\n"
+        '    ayuGramOpenLink(context: context, url: "https://t.me/Maimai_Ogsell")\n'
+        "}\n"
+    )
+    return replace_brand(text, old_developer, new_developer, "developer contact link")
+
+
+def patch_updates(text: str) -> str:
+    """Point the update checker at Femboygram and use the new public channel."""
+    text = replace_brand(
+        text,
+        'public static let manifestURL = URL(string: "https://raw.githubusercontent.com/mapix3/AyuGram-iOS/standard/update.json")!',
+        'public static let manifestURL = URL(string: "https://raw.githubusercontent.com/Gahaglet/Femboygram/main/update.json")!',
+        "update manifest URL",
+    )
+    return replace_brand(
+        text,
+        'public static let channelURL = "https://t.me/ayugramiosupdates"',
+        'public static let channelURL = "https://t.me/femboygram149"',
+        "updates channel URL",
     )
 
 
@@ -367,6 +433,127 @@ def patch_badge_selector(text: str) -> str:
     return replace_brand(text, old, new, "app badge selector")
 
 
+def patch_app_badge_source(text: str) -> str:
+    """Replace every inherited brand mark with the Femboygram heart/app icon."""
+    heart = '''private func ayuPlane(_ rect: CGRect, foreground: UIColor, secondary: UIColor) {
+    // Femboygram: a heart mark replaces the inherited paper plane.
+    let width = rect.width
+    let height = rect.height
+    let path = UIBezierPath()
+    path.move(to: CGPoint(x: rect.midX, y: rect.maxY))
+    path.addCurve(
+        to: CGPoint(x: rect.minX, y: rect.minY + height * 0.30),
+        controlPoint1: CGPoint(x: rect.minX + width * 0.10, y: rect.minY + height * 0.72),
+        controlPoint2: CGPoint(x: rect.minX, y: rect.minY + height * 0.50)
+    )
+    path.addCurve(
+        to: CGPoint(x: rect.midX, y: rect.minY + height * 0.24),
+        controlPoint1: CGPoint(x: rect.minX, y: rect.minY),
+        controlPoint2: CGPoint(x: rect.midX - width * 0.25, y: rect.minY)
+    )
+    path.addCurve(
+        to: CGPoint(x: rect.maxX, y: rect.minY + height * 0.30),
+        controlPoint1: CGPoint(x: rect.midX + width * 0.25, y: rect.minY),
+        controlPoint2: CGPoint(x: rect.maxX, y: rect.minY)
+    )
+    path.addCurve(
+        to: CGPoint(x: rect.midX, y: rect.maxY),
+        controlPoint1: CGPoint(x: rect.maxX, y: rect.minY + height * 0.50),
+        controlPoint2: CGPoint(x: rect.minX + width * 0.90, y: rect.minY + height * 0.72)
+    )
+    path.close()
+    foreground.setFill()
+    path.fill()
+
+    let shine = UIBezierPath(ovalIn: CGRect(
+        x: rect.minX + width * 0.24,
+        y: rect.minY + height * 0.22,
+        width: width * 0.16,
+        height: height * 0.13
+    ))
+    secondary.setFill()
+    shine.fill()
+}
+'''
+    text = replace_function_once(
+        text,
+        "private func ayuPlane(_ rect: CGRect, foreground: UIColor, secondary: UIColor) {",
+        heart,
+        "settings heart mark",
+    )
+
+    old_styles = '''public let swiftgramAppBadgeStyles: [(name: String, title: String)] = [
+    ("SG:Components/AppBadge", "Default"),
+    ("SG:SkyAppBadge", "Sky"),
+    ("SG:NightAppBadge", "Night"),
+    ("SG:TitaniumAppBadge", "Titanium"),
+    ("SG:ProAppBadge", "Pro"),
+    ("SG:DayAppBadge", "Day"),
+    ("SG:DuckyAppBadge", "Ducky"),
+    ("SG:SparklingAppBadge", "Sparkling")
+]
+'''
+    new_styles = '''/// Femboygram draws every badge itself, so the inherited Swiftgram bitmap
+/// badges are no longer offered as a second, duplicate set.
+public let swiftgramAppBadgeStyles: [(name: String, title: String)] = []
+'''
+    text = replace_brand(text, old_styles, new_styles, "Swiftgram badge styles")
+
+    old_loader = '''public func ayuGramAppBadgeImage(style: String, scale: CGFloat) -> UIImage {
+    if style.hasPrefix(swiftgramAppBadgePrefix), let image = ayuGramBundleImageLoader?(String(style.dropFirst(swiftgramAppBadgePrefix.count))) {
+        return image
+    }
+    let style = ayuBadgeStyle(style)
+'''
+    new_loader = '''public func ayuGramAppBadgeImage(style: String, scale: CGFloat) -> UIImage {
+    // Femboygram: inherited Swiftgram badges stored the old brand in their
+    // pixels, so every badge is drawn from the Femboygram template instead.
+    let plainStyle = style.hasPrefix(swiftgramAppBadgePrefix) ? String(style.dropFirst(swiftgramAppBadgePrefix.count)) : style
+    let style = ayuBadgeStyle(plainStyle)
+'''
+    text = replace_brand(text, old_loader, new_loader, "Swiftgram badge loader")
+
+    settings_icon = '''public func ayuGramSettingsIcon() -> UIImage {
+    // Femboygram: reuse the real app icon so the settings plate matches the
+    // icon on the Home Screen.
+    if let image = ayuGramBundleImageLoader?("FemboygramSettings") {
+        return image
+    }
+    return UIGraphicsImageRenderer(size: CGSize(width: 29, height: 29)).image { _ in
+        UIColor(red: 0.19, green: 0.15, blue: 0.28, alpha: 1).setFill()
+        UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: 29, height: 29), cornerRadius: 7).fill()
+        ayuPlane(CGRect(x: 5, y: 5, width: 19, height: 19), foreground: .white, secondary: UIColor(red: 0.76, green: 0.65, blue: 1, alpha: 1))
+    }
+}
+'''
+    text = replace_function_once(
+        text,
+        "public func ayuGramSettingsIcon() -> UIImage {",
+        settings_icon,
+        "settings icon asset",
+    )
+
+    large_icon = '''public func ayuGramLargeIcon(size: CGFloat) -> UIImage {
+    // Femboygram: the app icon is used for every large brand mark as well.
+    if let image = ayuGramBundleImageLoader?("FemboygramSettings") {
+        return image
+    }
+    return UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { _ in
+        UIColor(red: 0.19, green: 0.15, blue: 0.28, alpha: 1).setFill()
+        UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: size, height: size), cornerRadius: size * 0.24).fill()
+        let inset = size * 5.0 / 29.0
+        ayuPlane(CGRect(x: inset, y: inset, width: size - inset * 2.0, height: size - inset * 2.0), foreground: .white, secondary: UIColor(red: 0.76, green: 0.65, blue: 1, alpha: 1))
+    }
+}
+'''
+    return replace_function_once(
+        text,
+        "public func ayuGramLargeIcon(size: CGFloat) -> UIImage {",
+        large_icon,
+        "large settings icon asset",
+    )
+
+
 def patch_ai_branding(text: str) -> str:
     text = replace_brand(
         text,
@@ -520,13 +707,19 @@ def patch_branding_sources(source: Path) -> None:
     )
     patch_file(
         root / "submodules/Display/Source/AyuGramAppBadge.swift",
-        lambda text: patch_brand_text(
-            [
-                ('let text = "AYUGRAM" as NSString', 'let text = "FEMBOYGRAM" as NSString', "app badge text"),
-                ('let base = CGSize(width: 108, height: 23)', 'let base = CGSize(width: 132, height: 23)', "app badge width"),
-            ],
-            text,
+        lambda text: patch_app_badge_source(
+            patch_brand_text(
+                [
+                    ('let text = "AYUGRAM" as NSString', 'let text = "FEMBOYGRAM" as NSString', "app badge text"),
+                    ('let base = CGSize(width: 108, height: 23)', 'let base = CGSize(width: 132, height: 23)', "app badge width"),
+                ],
+                text,
+            )
         ),
+    )
+    patch_file(
+        root / "Swiftgram/SGSimpleSettings/Sources/AyuGramUpdates.swift",
+        patch_updates,
     )
     patch_file(
         root / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift",
@@ -696,7 +889,16 @@ def copy_overlay(source: Path) -> None:
     # catalog. The overlay replaces Contents.json with the full iPhone/iPad
     # matrix; leaving the old file behind makes actool warn about an
     # unassigned child.
-    (source / "Telegram" / "Telegram-iOS" / "DefaultAppIcon.xcassets" / "AppIconLLC.appiconset" / "Swiftgram.png").unlink(missing_ok=True)
+    stale = [
+        source / "Telegram" / "Telegram-iOS" / "DefaultAppIcon.xcassets" / "AppIconLLC.appiconset" / "Swiftgram.png",
+        # The settings icon PDFs are replaced by Femboygram PNG sets. actool
+        # warns when a replaced asset catalogue still contains the old child.
+        source / "Swiftgram" / "SGSettingsUI" / "Images.xcassets" / "SwiftgramSettings.imageset" / "Swiftgram.pdf",
+        source / "Swiftgram" / "SGSettingsUI" / "Images.xcassets" / "SwiftgramPro.imageset" / "SwiftgramPro.pdf",
+        source / "Swiftgram" / "SGSettingsUI" / "Images.xcassets" / "SwiftgramContextMenu.imageset" / "swiftgram_context_menu.pdf",
+    ]
+    for path in stale:
+        path.unlink(missing_ok=True)
 
 
 def git_head(source: Path) -> str | None:

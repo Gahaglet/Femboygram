@@ -129,6 +129,109 @@ class OverlayRepositoryTests(unittest.TestCase):
         self.assertNotIn("Swiftgram", once)
         self.assertEqual(once, apply_overlay.patch_badge_selector(once))
 
+    def test_settings_screen_removes_banner_and_donate(self):
+        source = (
+            '    entries.append(.hero(id: 0, title: "AyuGram", status: "Ghost", detail: "", active: false))\n'
+            '    entries.append(.header(id: 800, section: .donate, text: s("Ayu.DonateSection")))\n'
+            '    entries.append(.link(id: 810, section: .donate, link: .donate, symbol: "heart.fill", tint: .pink, title: s("Ayu.Donate"), label: ""))\n'
+            '    entries.append(.footer(id: 820, section: .donate, text: s("Ayu.DonateFooter")))\n'
+            'title: .text("AyuGram")\n'
+        )
+        once = apply_overlay.patch_settings_layout(source)
+        twice = apply_overlay.patch_settings_layout(once)
+        self.assertNotIn(".hero(id: 0", once)
+        self.assertNotIn("section: .donate", once)
+        self.assertIn('title: .text("Femboygram")', once)
+        self.assertEqual(once, twice)
+
+    def test_updates_and_developer_links_are_rebranded(self):
+        updates = (
+            'public static let manifestURL = URL(string: "https://raw.githubusercontent.com/mapix3/AyuGram-iOS/standard/update.json")!\n'
+            'public static let channelURL = "https://t.me/ayugramiosupdates"\n'
+        )
+        once = apply_overlay.patch_updates(updates)
+        twice = apply_overlay.patch_updates(once)
+        self.assertIn("Gahaglet/Femboygram", once)
+        self.assertIn('https://t.me/femboygram149', once)
+        self.assertNotIn("ayugramiosupdates", once)
+        self.assertEqual(once, twice)
+
+        developer = (
+            "func ayuGramOpenDeveloper(context: AccountContext) {\n"
+            "    let peerId = EnginePeer.Id(AyuGramUpdates.developerId)\n"
+            "    let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId)) |> deliverOnMainQueue).startStandalone(next: { peer in\n"
+            "        if let peer, let profile = context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: .generic, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil) {\n"
+            "            (context.sharedContext.mainWindow?.viewController as? NavigationController)?.pushViewController(profile)\n"
+            "        } else {\n"
+            '            ayuGramOpenLink(context: context, url: "https://t.me/@id\\(AyuGramUpdates.developerId)")\n'
+            "        }\n"
+            "    })\n"
+            "}\n"
+        )
+        branded = apply_overlay.patch_developer_contact(developer)
+        self.assertIn('https://t.me/Maimai_Ogsell', branded)
+        self.assertNotIn("AyuGramUpdates.developerId", branded)
+        self.assertEqual(branded, apply_overlay.patch_developer_contact(branded))
+
+    def test_app_badge_iconography_uses_femboygram_assets(self):
+        plane = (
+            "private func ayuPlane(_ rect: CGRect, foreground: UIColor, secondary: UIColor) {\n"
+            "    let shapes: [([(CGFloat, CGFloat)], UIColor)] = [\n"
+            "        ([(0.02, 0.65), (0.43, 0.02), (0.45, 0.02), (0.31, 0.65)], foreground),\n"
+            "    ]\n"
+            "    for (points, color) in shapes {\n"
+            "        let path = UIBezierPath()\n"
+            "        color.setFill()\n"
+            "        path.fill()\n"
+            "    }\n"
+            "}\n"
+        )
+        styles = (
+            "public let swiftgramAppBadgeStyles: [(name: String, title: String)] = [\n"
+            '    ("SG:Components/AppBadge", "Default"),\n'
+            '    ("SG:SkyAppBadge", "Sky"),\n'
+            '    ("SG:NightAppBadge", "Night"),\n'
+            '    ("SG:TitaniumAppBadge", "Titanium"),\n'
+            '    ("SG:ProAppBadge", "Pro"),\n'
+            '    ("SG:DayAppBadge", "Day"),\n'
+            '    ("SG:DuckyAppBadge", "Ducky"),\n'
+            '    ("SG:SparklingAppBadge", "Sparkling")\n'
+            "]\n"
+        )
+        loader = (
+            "public func ayuGramAppBadgeImage(style: String, scale: CGFloat) -> UIImage {\n"
+            "    if style.hasPrefix(swiftgramAppBadgePrefix), let image = ayuGramBundleImageLoader?(String(style.dropFirst(swiftgramAppBadgePrefix.count))) {\n"
+            "        return image\n"
+            "    }\n"
+            "    let style = ayuBadgeStyle(style)\n"
+            "    let base = CGSize(width: 108, height: 23)\n"
+            "}\n"
+        )
+        settings_icon = (
+            "public func ayuGramSettingsIcon() -> UIImage {\n"
+            "    return UIGraphicsImageRenderer(size: CGSize(width: 29, height: 29)).image { _ in\n"
+            "        UIColor(red: 0.19, green: 0.15, blue: 0.28, alpha: 1).setFill()\n"
+            "    }\n"
+            "}\n"
+        )
+        large_icon = (
+            "public func ayuGramLargeIcon(size: CGFloat) -> UIImage {\n"
+            "    return UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { _ in\n"
+            "        UIColor(red: 0.19, green: 0.15, blue: 0.28, alpha: 1).setFill()\n"
+            "    }\n"
+            "}\n"
+        )
+        source = plane + styles + loader + settings_icon + large_icon
+        once = apply_overlay.patch_app_badge_source(source)
+        twice = apply_overlay.patch_app_badge_source(once)
+        self.assertIn("Femboygram: a heart mark", once)
+        self.assertIn("public let swiftgramAppBadgeStyles: [(name: String, title: String)] = []", once)
+        self.assertIn("plainStyle", once)
+        self.assertIn('"FemboygramSettings"', once)
+        self.assertNotIn("ayuGramBundleImageLoader?(String(style.dropFirst", once)
+        self.assertNotIn('("SG:Components/AppBadge"', once)
+        self.assertEqual(once, twice)
+
     def test_uppercase_localized_brands(self):
         source = (
             '"Conversation.UpdateTelegram" = "UPDATE AYUGRAM";\n'

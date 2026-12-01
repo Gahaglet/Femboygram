@@ -48,15 +48,6 @@ public final class FemboygramSettingsController: UITableViewController {
         }))
     }
 
-    public override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        guard let header = self.tableView.tableHeaderView, header.frame.width != self.tableView.bounds.width else {
-            return
-        }
-        header.frame.size.width = self.tableView.bounds.width
-        self.tableView.tableHeaderView = header
-    }
-
     deinit {
         for observer in self.observers {
             NotificationCenter.default.removeObserver(observer)
@@ -91,7 +82,7 @@ public final class FemboygramSettingsController: UITableViewController {
         case .plugins:
             return 2 + max(1, FemboygramPluginEngine.shared.plugins.count)
         case .about:
-            return 3
+            return 4
         }
     }
 
@@ -247,6 +238,8 @@ public final class FemboygramSettingsController: UITableViewController {
             return self.valueCell(title: "Версия", value: "\(version) (\(build))")
         case 1:
             return self.valueCell(title: "Сборка", value: "Unsigned IPA")
+        case 2:
+            return self.valueCell(title: "Credits", value: "Авторы")
         default:
             return self.valueCell(title: "Лицензия", value: "GPL-2.0")
         }
@@ -261,14 +254,9 @@ public final class FemboygramSettingsController: UITableViewController {
         self.tableView.separatorColor = neon ? FemboygramPalette.neonPink.withAlphaComponent(0.28) : nil
         self.navigationController?.navigationBar.tintColor = neon ? FemboygramPalette.neonPink : nil
         self.navigationController?.navigationBar.titleTextAttributes = neon ? [.foregroundColor: UIColor.white] : nil
-        if neon {
-            let header = FemboygramHeaderView()
-            header.frame.size.width = self.tableView.bounds.width
-            header.autoresizingMask = [.flexibleWidth]
-            self.tableView.tableHeaderView = header
-        } else {
-            self.tableView.tableHeaderView = nil
-        }
+        // The settings screen starts directly with the first section. The old
+        // gradient banner is intentionally not used.
+        self.tableView.tableHeaderView = nil
         self.tableView.reloadData()
     }
 
@@ -320,7 +308,19 @@ public final class FemboygramSettingsController: UITableViewController {
         case .plugins:
             self.selectPlugin(row: indexPath.row)
         case .about:
-            break
+            self.selectAbout(row: indexPath.row)
+        }
+    }
+
+    private func selectAbout(row: Int) {
+        guard row == 2 else {
+            return
+        }
+        let credits = FemboygramCreditsController(style: .insetGrouped)
+        if let navigationController {
+            navigationController.pushViewController(credits, animated: true)
+        } else {
+            self.present(UINavigationController(rootViewController: credits), animated: true)
         }
     }
 
@@ -714,38 +714,5 @@ private enum FemboygramPalette {
 
     static var secondaryText: UIColor {
         return FemboygramSettings.isPinkNeon ? UIColor(white: 0.82, alpha: 1.0) : .secondaryLabel
-    }
-}
-
-private final class FemboygramHeaderView: UIView {
-    private let gradient = CAGradientLayer()
-
-    init() {
-        super.init(frame: CGRect(x: 0.0, y: 0.0, width: 1.0, height: 92.0))
-        self.gradient.colors = [FemboygramPalette.neonViolet.cgColor, FemboygramPalette.neonPink.cgColor]
-        self.gradient.startPoint = CGPoint(x: 0.0, y: 0.0)
-        self.gradient.endPoint = CGPoint(x: 1.0, y: 1.0)
-        self.layer.addSublayer(self.gradient)
-
-        let label = UILabel()
-        label.translatesAutoresizingMaskIntoConstraints = false
-        label.text = "FEMBOYGRAM"
-        label.font = UIFont.systemFont(ofSize: 30.0, weight: .heavy)
-        label.textColor = .white
-        self.addSubview(label)
-        NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: self.leadingAnchor, constant: 20.0),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: self.trailingAnchor, constant: -20.0),
-            label.bottomAnchor.constraint(equalTo: self.bottomAnchor, constant: -16.0)
-        ])
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        self.gradient.frame = self.bounds
     }
 }
