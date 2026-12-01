@@ -80,6 +80,112 @@ class OverlayRepositoryTests(unittest.TestCase):
         self.assertIn("FemboygramComposer.shouldIntercept", once)
         self.assertEqual(once, twice)
 
+    def test_peer_info_merges_legacy_plates(self):
+        source = (
+            "    // let locale = presentationData.strings.baseLanguageCode\n"
+            "    // MARK: Swiftgram\n"
+            "    let hasNewSGFeatures = {\n"
+            "        return false\n"
+            "    }\n"
+            "    let swiftgramLabel: PeerInfoScreenDisclosureItem.Label\n"
+            "    if hasNewSGFeatures() {\n"
+            "        swiftgramLabel = .titleBadge(presentationData.strings.Settings_New, presentationData.theme.list.itemAccentColor)\n"
+            "    } else {\n"
+            "        swiftgramLabel = .none\n"
+            "    }\n"
+            "\n"
+            "    let sgWebSettings = context.currentAppConfiguration.with({ $0 }).sgWebSettings\n"
+            '    items[.swiftgram]!.append(PeerInfoScreenDisclosureItem(id: 0, text: "Swiftgram Pro", icon: PresentationResourcesSettings.swiftgramPro, action: {\n'
+            "        interaction.openSettings(.swiftgramPro)\n"
+            "    }))\n"
+            '    items[.swiftgram]!.append(PeerInfoScreenDisclosureItem(id: 1, label: swiftgramLabel, text: "Swiftgram", icon: PresentationResourcesSettings.swiftgram, action: {\n'
+            "        interaction.openSettings(.swiftgram)\n"
+            "    }))\n"
+            "\n"
+            '    items[.swiftgram]!.append(PeerInfoScreenDisclosureItem(id: 2, text: "AyuGram", icon: ayuGramSettingsIcon(), action: {\n'
+            "        interaction.openSettings(.ayuGramPrivacy)\n"
+            "    }))\n"
+        )
+        once = apply_overlay.patch_peer_info_settings(source)
+        twice = apply_overlay.patch_peer_info_settings(once)
+        self.assertIn('text: "Femboygram"', once)
+        self.assertNotIn('"Swiftgram Pro"', once)
+        self.assertNotIn('text: "Swiftgram"', once)
+        self.assertNotIn('text: "AyuGram"', once)
+        self.assertEqual(once, twice)
+
+    def test_chat_and_badge_selectors_branded(self):
+        menu = apply_overlay.patch_chat_context_menu('text: "Swiftgram"')
+        self.assertIn('text: "Femboygram"', menu)
+        self.assertEqual(menu, apply_overlay.patch_chat_context_menu(menu))
+
+        badges = (
+            '            badgeSection(title: "AyuGram", badges: getAyuGramAppBadges())\n'
+            '            badgeSection(title: "Swiftgram", badges: getSwiftgramAppBadges())\n'
+        )
+        once = apply_overlay.patch_badge_selector(badges)
+        self.assertEqual(once.count('badgeSection(title: "Femboygram"'), 1)
+        self.assertNotIn("AyuGram", once)
+        self.assertNotIn("Swiftgram", once)
+        self.assertEqual(once, apply_overlay.patch_badge_selector(once))
+
+    def test_uppercase_localized_brands(self):
+        source = (
+            '"Conversation.UpdateTelegram" = "UPDATE AYUGRAM";\n'
+            '"Notifications.TelegramTones" = "SWIFTGRAM TONES";\n'
+            '"PayWall.TermsURL" = "https://swiftgram.app/terms";\n'
+        )
+        once = apply_overlay.patch_strings(source)
+        self.assertIn('"UPDATE FEMBOYGRAM"', once)
+        self.assertIn('"FEMBOYGRAM TONES"', once)
+        self.assertIn('https://swiftgram.app/terms', once)
+        self.assertEqual(once, apply_overlay.patch_strings(once))
+
+    def test_visible_metadata_branded(self):
+        source = '<string>Swiftgram</string>\ntitle="Swiftgram"\n'
+        once = apply_overlay.patch_visible_metadata(source)
+        self.assertNotIn("Swiftgram", once)
+        self.assertEqual(once, apply_overlay.patch_visible_metadata(once))
+
+    def test_localization_manager_disables_upstream_strings(self):
+        source = (
+            "        if let localizedString = findLocalizedString(forKey: key, inLocale: sanitizedLocale) {\n"
+            "            if args.isEmpty {\n"
+            "                return String(format: localizedString)\n"
+            "            } else {\n"
+            "                return String(format: localizedString, arguments: args)\n"
+            "            }\n"
+            "        }\n"
+            "\n"
+            "    public func downloadLocale(_ locale: String) {\n"
+            "        fetch(locale)\n"
+            "    }\n"
+        )
+        once = apply_overlay.patch_localization_manager(source)
+        twice = apply_overlay.patch_localization_manager(once)
+        self.assertIn('replacingOccurrences(of: "AyuGram", with: "Femboygram")', once)
+        self.assertIn('replacingOccurrences(of: "Swiftgram", with: "Femboygram")', once)
+        self.assertIn("        return\n        fetch(locale)", once)
+        self.assertEqual(once, twice)
+
+    def test_ai_branding_is_idempotent(self):
+        source = (
+            'AyuGramAssistantProvider(id: "ayugram", title: "AyuGram", model: "")\n'
+            "You are an assistant that lives inside AyuGram, a Telegram client; never steer the conversation to AyuGram or its settings.\n"
+            "Reference about the AyuGram app\n"
+            "    let guide = AyuGramAssistantGuide.shared.text\n"
+            'word: "ayugram ai"\n'
+        )
+        once = apply_overlay.patch_ai_branding(source)
+        twice = apply_overlay.patch_ai_branding(once)
+        self.assertIn('title: "Femboygram"', once)
+        self.assertIn("lives inside Femboygram", once)
+        self.assertIn("conversation to Femboygram", once)
+        self.assertIn("Reference about the Femboygram app", once)
+        self.assertIn('word: "femboygram ai"', once)
+        self.assertEqual(once, twice)
+        self.assertEqual(once.count(".replacingOccurrences(of: \"AyuGram\""), 1)
+
 
 class BuildConfigurationTests(unittest.TestCase):
     VALID = {

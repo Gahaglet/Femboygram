@@ -83,6 +83,12 @@ def require_text(path: Path, needle: str, label: str):
         raise CheckError(label + ": missing " + needle + " in " + str(path))
 
 
+def require_absent(path: Path, needle: str, label: str):
+    require_file(path)
+    if needle in path.read_text(encoding="utf-8"):
+        raise CheckError(label + ": still contains " + needle + " in " + str(path))
+
+
 def check_icon_catalogue(root: Path):
     assets = root / "overlay/Telegram/Telegram-iOS/DefaultAppIcon.xcassets"
     appiconset = assets / "AppIconLLC.appiconset"
@@ -244,6 +250,105 @@ def check_base_anchors(source: Path):
                 raise CheckError("Localisation still points at the AyuGram channel: " + strings.name)
             if "is the official Femboygram build" in text:
                 raise CheckError("Localisation claims an official Femboygram build: " + strings.name)
+        check_applied_branding(source)
+
+
+def check_applied_branding(source: Path):
+    peer_info = source / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift"
+    require_text(
+        peer_info,
+        'items[.swiftgram]!.append(PeerInfoScreenDisclosureItem(id: 0, text: "Femboygram"',
+        "Peer Info Femboygram row",
+    )
+    for needle in ('text: "Swiftgram Pro"', 'text: "Swiftgram"', 'text: "AyuGram"'):
+        require_absent(peer_info, needle, "Peer Info legacy plate")
+
+    context_menu = source / "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift"
+    require_text(context_menu, 'text: "Femboygram"', "chat context menu brand")
+    require_absent(context_menu, 'text: "Swiftgram"', "chat context menu legacy brand")
+
+    settings = source / "Swiftgram/SGSettingsUI/Sources/AyuGramSettingsScreen.swift"
+    require_text(settings, 's("Ayu.InterfaceSettings")', "Interface settings row")
+    require_text(settings, "case .interface:", "Interface settings action")
+    require_text(
+        settings,
+        "pushController?(sgSettingsController(context: context))",
+        "Interface settings controller",
+    )
+
+    localization = source / "Swiftgram/SGStrings/Sources/LocalizationManager.swift"
+    require_text(
+        localization,
+        '.replacingOccurrences(of: "AyuGram", with: "Femboygram")',
+        "AyuGram runtime sanitizer",
+    )
+    require_text(
+        localization,
+        '.replacingOccurrences(of: "Swiftgram", with: "Femboygram")',
+        "Swiftgram runtime sanitizer",
+    )
+    require_text(
+        localization,
+        "// Femboygram: bundled strings are already rebranded; never fetch",
+        "disabled upstream localisations",
+    )
+
+    sg_english = source / "Swiftgram/SGStrings/Strings/en.lproj/SGLocalizable.strings"
+    require_text(sg_english, '"Ayu.InterfaceSettings" = "Interface";', "Interface settings label")
+    require_text(sg_english, '"Ayu.SessionLog" = "Femboygram log";', "rebranded session log")
+
+    telegram_english = source / "Telegram/Telegram-iOS/en.lproj/Localizable.strings"
+    require_text(
+        telegram_english,
+        '"Conversation.UpdateTelegram" = "UPDATE FEMBOYGRAM";',
+        "rebranded update banner",
+    )
+    require_text(
+        telegram_english,
+        '"Notifications.TelegramTones" = "FEMBOYGRAM TONES";',
+        "rebranded notification tones",
+    )
+
+    intents = source / "Telegram/Telegram-iOS/en.lproj/AppIntentVocabulary.plist"
+    require_text(intents, "Femboygram", "Siri example phrase")
+    for needle in ("Swiftgram", "AyuGram"):
+        require_absent(intents, needle, "Siri example brand")
+
+    watch_info = source / "Telegram/WatchApp/tgwatch Watch App/Info.plist"
+    require_text(watch_info, "<string>Femboygram</string>", "Watch display name")
+    require_absent(watch_info, "Swiftgram", "Watch legacy display name")
+
+    storyboard = source / "Telegram/Watch/App/Base.lproj/Interface.storyboard"
+    require_text(storyboard, 'title="Femboygram"', "Watch storyboard title")
+    require_absent(storyboard, 'title="Swiftgram"', "Watch legacy storyboard title")
+
+    controller = source / "Swiftgram/Femboygram/Sources/FemboygramSettingsController.swift"
+    for needle in ("AyuGram/Swiftgram", "AyuGram / Swiftgram", '"Основа"'):
+        require_absent(controller, needle, "in-app about copy")
+
+    pair = re.compile(r'"((?:\\.|[^"\\])*)"\s*=\s*"((?:\\.|[^"\\])*)"\s*;')
+    brand = re.compile(r"ayugram|swiftgram", re.I)
+    paywall_url = re.compile(r"https://swiftgram\.app/[^\s\"\\]*")
+    for strings in sorted(source.rglob("*.strings")):
+        if ".git" in strings.parts:
+            continue
+        try:
+            text = strings.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            try:
+                text = strings.read_text(encoding="utf-16")
+            except UnicodeDecodeError:
+                continue
+        for match in pair.finditer(text):
+            value = match.group(2)
+            if not brand.search(value) or paywall_url.fullmatch(value):
+                continue
+            raise CheckError(
+                "Localisation value still shows a legacy brand: "
+                + str(strings)
+                + " :: "
+                + match.group(1)
+            )
 
 
 def check_overlay(root: Path, source: Path | None = None):

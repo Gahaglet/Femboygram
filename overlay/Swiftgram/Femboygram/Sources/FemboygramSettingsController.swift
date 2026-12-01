@@ -127,7 +127,7 @@ public final class FemboygramSettingsController: UITableViewController {
         case .plugins:
             return "Плагины — обычные .js-файлы. Они выполняются внутри приложения и получают хуки onOutgoingMessage(text, peerId) и onIncomingMessage(text, peerId, authorId). Устанавливай только доверенный код."
         case .about:
-            return "Femboygram — неофициальный форк AyuGram/Swiftgram под GPL-2.0. Не связан с Telegram FZ-LLC. Сборка не подписана; для установки переподпиши IPA своим сертификатом."
+            return "Femboygram — неофициальный клиент Telegram под GPL-2.0. Не связан с Telegram FZ-LLC. Сборка не подписана; для установки переподпиши IPA своим сертификатом."
         }
     }
 
@@ -246,7 +246,7 @@ public final class FemboygramSettingsController: UITableViewController {
             let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"
             return self.valueCell(title: "Версия", value: "\(version) (\(build))")
         case 1:
-            return self.valueCell(title: "Основа", value: "AyuGram / Swiftgram")
+            return self.valueCell(title: "Сборка", value: "Unsigned IPA")
         default:
             return self.valueCell(title: "Лицензия", value: "GPL-2.0")
         }

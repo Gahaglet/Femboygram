@@ -119,7 +119,7 @@ def patch_settings_screen(text: str) -> str:
     text = replace_once(
         text,
         "    case history, appearance, update, checkUpdates, channel, developer, importChat, silentSending, sessionLog, buildInfo, reportScam, searchEngine, assistant, aiProvider, aiKey, aiModel, donate, aiLanguage, aiPersona, aiStyle, larpStars, larpTon, plugins, supporter, video, profileExtras\n",
-        "    case history, appearance, update, checkUpdates, channel, developer, importChat, silentSending, sessionLog, buildInfo, reportScam, searchEngine, assistant, aiProvider, aiKey, aiModel, donate, aiLanguage, aiPersona, aiStyle, larpStars, larpTon, plugins, supporter, video, profileExtras, femboygram\n",
+        "    case history, appearance, update, checkUpdates, channel, developer, importChat, silentSending, sessionLog, buildInfo, reportScam, searchEngine, assistant, aiProvider, aiKey, aiModel, donate, aiLanguage, aiPersona, aiStyle, larpStars, larpTon, plugins, supporter, video, profileExtras, femboygram, interface\n",
         "settings link enum",
     )
 
@@ -141,10 +141,19 @@ def patch_settings_screen(text: str) -> str:
 
     text = replace_once(
         text,
+        '    entries.append(.link(id: 617, section: .client, link: .profileExtras, symbol: "person.crop.circle.badge.plus", tint: .blue, title: s("Ayu.ProfileExtras.Title"), label: ""))\n',
+        '    entries.append(.link(id: 617, section: .client, link: .profileExtras, symbol: "person.crop.circle.badge.plus", tint: .blue, title: s("Ayu.ProfileExtras.Title"), label: ""))\n'
+        '    entries.append(.link(id: 618, section: .client, link: .interface, symbol: "slider.horizontal.3", tint: .gray, title: s("Ayu.InterfaceSettings"), label: ""))\n',
+        "interface settings row",
+    )
+
+    text = replace_once(
+        text,
         "        case .assistant:\n            pushController?(ayuGramAssistantController(context: context))\n",
         "        case .femboygram:\n            presentFemboygramController?(UINavigationController(rootViewController: femboygramSettingsController()))\n"
+        "        case .interface:\n            pushController?(sgSettingsController(context: context))\n"
         "        case .assistant:\n            pushController?(ayuGramAssistantController(context: context))\n",
-        "Femboygram AI action",
+        "Femboygram AI and interface actions",
     )
 
     text = replace_once(
@@ -262,6 +271,331 @@ def patch_composer_source(text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# User-visible branding outside the localisation tables
+# ---------------------------------------------------------------------------
+
+def replace_brand(text: str, old: str, new: str, label: str) -> str:
+    """Replace a user-visible literal, tolerating an already-patched file."""
+    if old in text:
+        return text.replace(old, new)
+    if new in text:
+        return text
+    raise PatchError(f"{label}: expected {old!r} or {new!r}")
+
+
+def patch_peer_info_settings(text: str) -> str:
+    old = (
+        "    // let locale = presentationData.strings.baseLanguageCode\n"
+        "    // MARK: Swiftgram\n"
+        "    let hasNewSGFeatures = {\n"
+        "        return false\n"
+        "    }\n"
+        "    let swiftgramLabel: PeerInfoScreenDisclosureItem.Label\n"
+        "    if hasNewSGFeatures() {\n"
+        "        swiftgramLabel = .titleBadge(presentationData.strings.Settings_New, presentationData.theme.list.itemAccentColor)\n"
+        "    } else {\n"
+        "        swiftgramLabel = .none\n"
+        "    }\n"
+        "\n"
+        "    let sgWebSettings = context.currentAppConfiguration.with({ $0 }).sgWebSettings\n"
+        "    items[.swiftgram]!.append(PeerInfoScreenDisclosureItem(id: 0, text: \"Swiftgram Pro\", icon: PresentationResourcesSettings.swiftgramPro, action: {\n"
+        "        interaction.openSettings(.swiftgramPro)\n"
+        "    }))\n"
+        "    items[.swiftgram]!.append(PeerInfoScreenDisclosureItem(id: 1, label: swiftgramLabel, text: \"Swiftgram\", icon: PresentationResourcesSettings.swiftgram, action: {\n"
+        "        interaction.openSettings(.swiftgram)\n"
+        "    }))\n"
+        "\n"
+        "    items[.swiftgram]!.append(PeerInfoScreenDisclosureItem(id: 2, text: \"AyuGram\", icon: ayuGramSettingsIcon(), action: {\n"
+        "        interaction.openSettings(.ayuGramPrivacy)\n"
+        "    }))\n"
+    )
+    new = (
+        "    let sgWebSettings = context.currentAppConfiguration.with({ $0 }).sgWebSettings\n"
+        "\n"
+        "    // MARK: Femboygram\n"
+        "    // One top-level entry for every Femboygram setting. The old Swiftgram,\n"
+        "    // Swiftgram Pro and AyuGram rows are merged into this single plate.\n"
+        "    items[.swiftgram]!.append(PeerInfoScreenDisclosureItem(id: 0, text: \"Femboygram\", icon: ayuGramSettingsIcon(), action: {\n"
+        "        interaction.openSettings(.ayuGramPrivacy)\n"
+        "    }))\n"
+    )
+    return replace_brand(text, old, new, "peer info settings")
+
+
+def patch_chat_context_menu(text: str) -> str:
+    return replace_brand(
+        text,
+        'text: "Swiftgram"',
+        'text: "Femboygram"',
+        "chat context menu",
+    )
+
+
+def patch_restriction_text(text: str) -> str:
+    return replace_brand(
+        text,
+        '"Unavailable in Swiftgram due to App Store Guidelines"',
+        '"Unavailable in Femboygram due to App Store Guidelines"',
+        "restriction text",
+    )
+
+
+def patch_telegram_to_femboygram(text: str) -> str:
+    return replace_brand(
+        text,
+        '.replacingOccurrences(of: "Telegram", with: "Swiftgram")',
+        '.replacingOccurrences(of: "Telegram", with: "Femboygram")',
+        "passcode/browser brand replacement",
+    )
+
+
+def patch_watch_login(text: str) -> str:
+    return replace_brand(
+        text,
+        'Text("Log in to Swiftgram by QR Code")',
+        'Text("Log in to Femboygram by QR Code")',
+        "watch login",
+    )
+
+
+def patch_badge_selector(text: str) -> str:
+    old = (
+        '            badgeSection(title: "AyuGram", badges: getAyuGramAppBadges())\n'
+        '            badgeSection(title: "Swiftgram", badges: getSwiftgramAppBadges())\n'
+    )
+    new = '            badgeSection(title: "Femboygram", badges: getAvailableAppBadges())\n'
+    return replace_brand(text, old, new, "app badge selector")
+
+
+def patch_ai_branding(text: str) -> str:
+    text = replace_brand(
+        text,
+        'AyuGramAssistantProvider(id: "ayugram", title: "AyuGram"',
+        'AyuGramAssistantProvider(id: "ayugram", title: "Femboygram"',
+        "AI provider title",
+    )
+    text = replace_brand(
+        text,
+        "lives inside AyuGram, a Telegram client",
+        "lives inside Femboygram, a Telegram client",
+        "AI system prompt",
+    )
+    text = replace_brand(
+        text,
+        "never steer the conversation to AyuGram or its settings",
+        "never steer the conversation to Femboygram or its settings",
+        "AI system prompt brand",
+    )
+    text = replace_brand(
+        text,
+        'Reference about the AyuGram app',
+        'Reference about the Femboygram app',
+        "AI guide label",
+    )
+    text = replace_once(
+        text,
+        "    let guide = AyuGramAssistantGuide.shared.text\n",
+        "    let guide = AyuGramAssistantGuide.shared.text\n"
+        "        .replacingOccurrences(of: \"AyuGram\", with: \"Femboygram\")\n"
+        "        .replacingOccurrences(of: \"Swiftgram\", with: \"Femboygram\")\n",
+        "AI guide sanitizer",
+    )
+    text = replace_brand(
+        text,
+        'word: "ayugram ai"',
+        'word: "femboygram ai"',
+        "AI intro brand",
+    )
+    return text
+
+
+def patch_visible_metadata(text: str) -> str:
+    """Rebrand names that iOS shows outside the app (Siri, Watch, Shortcuts)."""
+    return text.replace("AyuGram", "Femboygram").replace("Swiftgram", "Femboygram")
+
+
+def patch_branding_sources(source: Path) -> None:
+    root = source
+
+    patch_file(
+        root / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift",
+        patch_peer_info_settings,
+    )
+    patch_file(
+        root / "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift",
+        patch_chat_context_menu,
+    )
+    patch_file(
+        root / "submodules/PlatformRestrictionMatching/Sources/PlatformRestrictionMatching.swift",
+        patch_restriction_text,
+    )
+    patch_file(
+        root / "submodules/TelegramCore/Sources/Utils/PeerUtils.swift",
+        patch_restriction_text,
+    )
+
+    for relative in (
+        "submodules/ChatListUI/Sources/ChatListController.swift",
+        "submodules/PasscodeUI/Sources/PasscodeEntryController.swift",
+        "submodules/PasscodeUI/Sources/PasscodeEntryControllerNode.swift",
+        "submodules/PasscodeUI/Sources/PasscodeSetupControllerNode.swift",
+        "submodules/SettingsUI/Sources/Data and Storage/WebBrowserSettingsController.swift",
+    ):
+        patch_file(root / relative, patch_telegram_to_femboygram)
+
+    patch_file(
+        root / "Telegram/WatchApp/tgwatch Watch App/Auth/QrLoginView.swift",
+        patch_watch_login,
+    )
+    for relative in (
+        "Telegram/WatchApp/tgwatch Watch App/Info.plist",
+        "Telegram/Watch/App/Base.lproj/Interface.storyboard",
+    ):
+        patch_file(root / relative, patch_visible_metadata)
+    for path in sorted((root / "Telegram/Telegram-iOS").glob("*.lproj/AppIntentVocabulary.plist")):
+        patch_file(path, patch_visible_metadata)
+    patch_file(
+        root / "Swiftgram/SGSettingsUI/Sources/SGSettingsController.swift",
+        lambda text: replace_brand(text, 'title: .text("Swiftgram")', 'title: .text("Femboygram")', "SG settings title"),
+    )
+    patch_file(
+        root / "Swiftgram/SGProUI/Sources/SGProUI.swift",
+        lambda text: replace_brand(text, 'title: .text("Swiftgram Pro")', 'title: .text("Femboygram")', "SG Pro title"),
+    )
+    patch_file(
+        root / "Swiftgram/SGPayWall/Sources/SGPayWall.swift",
+        lambda text: replace_brand(text, 'Text("Swiftgram Pro")', 'Text("Femboygram")', "SG paywall title"),
+    )
+    patch_file(
+        root / "Swiftgram/SGDebugUI/Sources/SGDebugUI.swift",
+        lambda text: replace_brand(text, 'title: .text("Swiftgram Debug")', 'title: .text("Femboygram Debug")', "SG debug title"),
+    )
+    patch_file(
+        root / "submodules/DebugSettingsUI/Sources/DebugController.swift",
+        lambda text: replace_brand(text, 'title: "Swiftgram Debug"', 'title: "Femboygram Debug"', "debug menu title"),
+    )
+    patch_file(
+        root / "Swiftgram/SGProUI/Sources/AppBadgeSelectorController.swift",
+        patch_badge_selector,
+    )
+    patch_file(
+        root / "Swiftgram/SGSettingsUI/Sources/AyuGramAssistant.swift",
+        patch_ai_branding,
+    )
+    patch_file(
+        root / "Swiftgram/SGSettingsUI/Sources/AyuGramPlugins.swift",
+        lambda text: replace_brand(
+            text,
+            'host: function() { return "AyuGram"; }',
+            'host: function() { return "Femboygram"; }',
+            "plugin host name",
+        ),
+    )
+    patch_file(
+        root / "Swiftgram/SGSettingsUI/Sources/AyuGramSupporterUI.swift",
+        lambda text: replace_brand(
+            text,
+            'name: self.name.isEmpty ? "AyuGram" : self.name',
+            'name: self.name.isEmpty ? "Femboygram" : self.name',
+            "supporter badge default name",
+        ),
+    )
+    patch_file(
+        root / "Swiftgram/SGSimpleSettings/Sources/AyuGramSecurity.swift",
+        lambda text: replace_brand(
+            text,
+            'public static let tamperMessage = "You\'ve deleted a critical security component from AyuGram. Re-build the IPA with this security component."',
+            'public static let tamperMessage = "You\'ve deleted a critical security component from Femboygram. Re-build the IPA with this security component."',
+            "security tamper message",
+        ),
+    )
+    patch_file(
+        root / "submodules/TelegramUI/Sources/AyuGramKeepAlive.swift",
+        lambda text: replace_brand(
+            text,
+            'content.title = "AyuGram"',
+            'content.title = "Femboygram"',
+            "background notification title",
+        ),
+    )
+    patch_file(
+        root / "submodules/Display/Source/AyuGramAppBadge.swift",
+        lambda text: patch_brand_text(
+            [
+                ('let text = "AYUGRAM" as NSString', 'let text = "FEMBOYGRAM" as NSString', "app badge text"),
+                ('let base = CGSize(width: 108, height: 23)', 'let base = CGSize(width: 132, height: 23)', "app badge width"),
+            ],
+            text,
+        ),
+    )
+    patch_file(
+        root / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift",
+        lambda text: patch_brand_text(
+            [
+                ('"AyuGram iOS Updates"', '"Femboygram iOS Updates"', "updates badge label"),
+                ('"AyuGram iOS sneakpeek"', '"Femboygram iOS Sneak Peek"', "peek badge label"),
+            ],
+            text,
+        ),
+    )
+    patch_file(
+        root / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift",
+        lambda text: replace_brand(
+            text,
+            'text: "AyuGram Debug"',
+            'text: "Femboygram Debug"',
+            "profile debug menu",
+        ),
+    )
+    patch_file(
+        root / "Swiftgram/SGStrings/Sources/LocalizationManager.swift",
+        patch_localization_manager,
+    )
+
+
+def patch_brand_text(replacements: list[tuple[str, str, str]], text: str) -> str:
+    for old, new, label in replacements:
+        text = replace_brand(text, old, new, label)
+    return text
+
+
+def patch_localization_manager(text: str) -> str:
+    old_lookup = (
+        "        if let localizedString = findLocalizedString(forKey: key, inLocale: sanitizedLocale) {\n"
+        "            if args.isEmpty {\n"
+        "                return String(format: localizedString)\n"
+        "            } else {\n"
+        "                return String(format: localizedString, arguments: args)\n"
+        "            }\n"
+        "        }\n"
+    )
+    new_lookup = (
+        "        if let localizedString = findLocalizedString(forKey: key, inLocale: sanitizedLocale) {\n"
+        "            // Femboygram: never leak the upstream brand from downloaded strings.\n"
+        "            let brandedString = localizedString\n"
+        "                .replacingOccurrences(of: \"AyuGram\", with: \"Femboygram\")\n"
+        "                .replacingOccurrences(of: \"Swiftgram\", with: \"Femboygram\")\n"
+        "            if args.isEmpty {\n"
+        "                return String(format: brandedString)\n"
+        "            } else {\n"
+        "                return String(format: brandedString, arguments: args)\n"
+        "            }\n"
+        "        }\n"
+    )
+    text = replace_brand(text, old_lookup, new_lookup, "localisation brand sanitizer")
+    text = replace_once(
+        text,
+        "    public func downloadLocale(_ locale: String) {\n",
+        "    public func downloadLocale(_ locale: String) {\n"
+        "        // Femboygram: bundled strings are already rebranded; never fetch\n"
+        "        // upstream localisations that would restore the old brand names.\n"
+        "        return\n",
+        "localisation download disable",
+    )
+    return text
+
+
+# ---------------------------------------------------------------------------
 # Localisation
 # ---------------------------------------------------------------------------
 
@@ -281,7 +615,7 @@ STRING_OVERRIDES: dict[str, dict[str, str]] = {
         "Ayu.ScamText": "This copy of Femboygram may have been distributed by scammers, for example through someone else's Apple ID. Sign out of that Apple ID in iPhone Settings, delete this app and install Femboygram only from a source you trust.",
         "Ayu.BannedText": "Users reported that you scam people using Femboygram, so Femboygram is blocked on this device. If this is a mistake, contact whoever provided this build.",
         "Ayu.BannedTextReason": "Femboygram is blocked for your account. If this is a mistake, contact whoever provided this build.",
-        "Ayu.ScamChannel": "AyuGram channel",
+        "Ayu.ScamChannel": "Femboygram channel",
     },
     "ru": {
         "Ayu.BuildInfoOfficial": "Это неофициальная сборка Femboygram. Она собрана из открытого исходного кода; устанавливай только сборки из источника, которому доверяешь.",
@@ -290,7 +624,7 @@ STRING_OVERRIDES: dict[str, dict[str, str]] = {
         "Ayu.ScamText": "Эту копию Femboygram могли распространять мошенники, например через чужой Apple ID. Выйди из чужого Apple ID в настройках iPhone, удали это приложение и устанавливай Femboygram только из источника, которому доверяешь.",
         "Ayu.BannedText": "На тебя пожаловались, что ты обманываешь людей с помощью Femboygram, поэтому Femboygram на этом устройстве заблокирован. Если это ошибка, обратись к тому, у кого ты получил сборку.",
         "Ayu.BannedTextReason": "Femboygram для твоего аккаунта заблокирован. Если это ошибка, обратись к тому, у кого ты получил сборку.",
-        "Ayu.ScamChannel": "Канал AyuGram",
+        "Ayu.ScamChannel": "Канал Femboygram",
     },
     "uk": {
         "Ayu.BuildInfoOfficial": "Це неофіційна збірка Femboygram. Вона зібрана з відкритого вихідного коду; встановлюй лише збірки з джерела, якому довіряєш.",
@@ -299,8 +633,15 @@ STRING_OVERRIDES: dict[str, dict[str, str]] = {
         "Ayu.ScamText": "Цю копію Femboygram могли поширювати шахраї, наприклад через чужий Apple ID. Вийди з чужого Apple ID у налаштуваннях iPhone, видали цю програму й встановлюй Femboygram лише з джерела, якому довіряєш.",
         "Ayu.BannedText": "На тебе поскаржилися, що ти обманюєш людей за допомогою Femboygram, тому Femboygram на цьому пристрої заблоковано. Якщо це помилка, звернися до того, у кого ти отримав збірку.",
         "Ayu.BannedTextReason": "Femboygram для твого акаунта заблоковано. Якщо це помилка, звернися до того, у кого ти отримав збірку.",
-        "Ayu.ScamChannel": "Канал AyuGram",
+        "Ayu.ScamChannel": "Канал Femboygram",
     },
+}
+
+# New keys that do not exist upstream. Missing locales fall back to English.
+EXTRA_STRINGS: dict[str, dict[str, str]] = {
+    "en": {"Ayu.InterfaceSettings": "Interface"},
+    "ru": {"Ayu.InterfaceSettings": "Интерфейс"},
+    "uk": {"Ayu.InterfaceSettings": "Інтерфейс"},
 }
 
 
@@ -316,7 +657,16 @@ def patch_strings(text: str, locale: str = "en") -> str:
 
     def repl(match: re.Match) -> str:
         value = match.group(2)
-        updated = value.replace("AyuGram", "Femboygram").replace("Swiftgram", "Femboygram")
+        updated = value
+        for old, new in (
+            ("AyuGram", "Femboygram"),
+            ("AYUGRAM", "FEMBOYGRAM"),
+            ("AyuGRAM", "FEMBOYGRAM"),
+            ("Swiftgram", "Femboygram"),
+            ("SwiftGram", "Femboygram"),
+            ("SWIFTGRAM", "FEMBOYGRAM"),
+        ):
+            updated = updated.replace(old, new)
         if updated == value:
             return match.group(0)
         start, end = match.span(2)
@@ -326,6 +676,11 @@ def patch_strings(text: str, locale: str = "en") -> str:
     text = STRING_PAIR.sub(repl, text)
     for key, value in STRING_OVERRIDES.get(locale, STRING_OVERRIDES["en"]).items():
         text = override_string(text, key, value)
+    for key, value in EXTRA_STRINGS.get(locale, {}).items():
+        if f'"{key}"' in text:
+            continue
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+        text = text.rstrip("\n") + f'\n"{key}" = "{escaped}";\n'
     return text
 
 
@@ -380,6 +735,8 @@ def apply(source: Path, allow_other_revision: bool = False) -> None:
         source / "submodules" / "TelegramUI" / "Components" / "Chat" / "ChatTextInputPanelNode" / "Sources" / "ChatTextInputPanelNode.swift",
         patch_composer_source,
     )
+
+    patch_branding_sources(source)
 
     string_files = []
     string_files.extend((source / "Telegram" / "Telegram-iOS").glob("*.lproj/Localizable.strings"))
